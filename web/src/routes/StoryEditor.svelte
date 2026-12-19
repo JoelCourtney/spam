@@ -132,6 +132,15 @@
         clearInterval(clear);
     });
 
+    // Join hard-wrapped prose: replace a \n with a space when it is
+    //   (?<=[^\n])   preceded by any character other than \n
+    //   \n           (the single newline being replaced)
+    //   (?=[a-zA-Z]) followed by a letter
+    // The lookarounds only check the neighbouring characters, so they are kept.
+    function sanitizeText(text: string): string {
+        return text.replace(/(?<=[^\n])\n(?=[a-zA-Z])/g, " ");
+    }
+
     async function save() {
         if (currentStory !== undefined) {
             if (originalStory !== undefined && currentStory.title !== originalStory.title) {
@@ -155,7 +164,10 @@
                         'Accept': 'application/json',
                         'Content-Type': 'application/json'
                     },
-                    body: JSON.stringify(currentStory)
+                    body: JSON.stringify({
+                        ...currentStory,
+                        text: sanitizeText(currentStory.text ?? "")
+                    })
                 });
                 originalStory = _.cloneDeep(currentStory);
             }
