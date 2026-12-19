@@ -1,22 +1,37 @@
 mod story;
 
 use crate::story::{md_to_text, remove_trailing_image, text_to_md, Story};
+use actix_web::dev::Service;
 use actix_web::{get, post, web, App, HttpResponse, HttpServer, Responder};
 use actix_web_static_files::ResourceFiles;
 use serde::{Deserialize, Serialize};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 /// Serializes read-modify-write cycles on linked markdown files.
 static MD_LOCK: Mutex<()> = Mutex::new(());
 
 include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 
+/// The data directory: from the SPAM_DIR env var at startup, or set once from the web UI.
+static SPAM_DIR: OnceLock<String> = OnceLock::new();
+
+fn spam_dir() -> &'static str {
+    SPAM_DIR.get().expect("SPAM_DIR has not been set")
+}
+
+/// Sets SPAM_DIR for the rest of the server's lifetime and loads its `.env`.
+fn init_spam_dir(dir: String) -> Result<(), String> {
+    SPAM_DIR
+        .set(dir)
+        .map_err(|_| "SPAM_DIR is already set".to_string())?;
+    println!("Serving from {}", spam_dir());
+    dotenv::from_path(format!("{}/.env", spam_dir())).ok();
+    Ok(())
+}
+
 fn stories_dir() -> String {
-    format!(
-        "{}/stories",
-        std::env::var("SPAM_DIR").expect("Must set SPAM_DIR environment variable")
-    )
+    format!("{}/stories", spam_dir())
 }
 
 /// Normalizes user input for a path relative to $HOME (strips `~/` and trailing `/`).
@@ -66,12 +81,11 @@ async fn main() -> std::io::Result<()> {
 
     let port = 8080;
 
-    println!(
-        "Serving from {} on port {port}",
-        std::env::var("SPAM_DIR").expect("Must set SPAM_DIR environment variable")
-    );
-
-    dotenv::from_path(format!("{}/.env", std::env::var("SPAM_DIR").unwrap())).ok();
+    println!("Listening on port {port}");
+    match std::env::var("SPAM_DIR") {
+        Ok(dir) => init_spam_dir(dir).unwrap(),
+        Err(_) => println!("SPAM_DIR is not set; set it from the web UI"),
+    }
 
     HttpServer::new(move || {
         let generated = generate();
@@ -79,6 +93,22 @@ async fn main() -> std::io::Result<()> {
             .app_data(web::PayloadConfig::new(50 * 1024 * 1024))
             .service(
                 web::scope("/api")
+                    .wrap_fn(|req, srv| {
+                        // Everything but the spam_dir endpoints needs SPAM_DIR to be set.
+                        let ready =
+                            SPAM_DIR.get().is_some() || req.path().starts_with("/api/spam_dir");
+                        let fut = ready.then(|| srv.call(req));
+                        async move {
+                            match fut {
+                                Some(fut) => fut.await,
+                                None => Err(actix_web::error::ErrorServiceUnavailable(
+                                    "SPAM_DIR has not been set",
+                                )),
+                            }
+                        }
+                    })
+                    .service(get_spam_dir)
+                    .service(set_spam_dir)
                     .service(list)
                     .service(read)
                     .service(write)
@@ -99,6 +129,35 @@ async fn main() -> std::io::Result<()> {
     .bind(("0.0.0.0", port))?
     .run()
     .await
+}
+
+/// Responds with the current SPAM_DIR, or null if it hasn't been set yet.
+#[post("/spam_dir")]
+async fn get_spam_dir() -> impl Responder {
+    web::Json(SPAM_DIR.get())
+}
+
+/// Sets SPAM_DIR (given relative to $HOME) if it wasn't provided as an environment variable.
+/// Can only be done once.
+#[post("/spam_dir/set")]
+async fn set_spam_dir(body: web::Json<String>) -> impl Responder {
+    let rel = normalize_home_input(&body.0);
+    let dir = match resolve_home_path(&rel).map(std::fs::canonicalize) {
+        Ok(Ok(d)) if d.is_dir() => d,
+        Err(e) => return HttpResponse::BadRequest().body(e),
+        _ => return HttpResponse::NotFound().body(format!("directory not found: ~/{rel}")),
+    };
+    if !dir.join("stories").is_dir() {
+        return HttpResponse::BadRequest()
+            .body(format!("{} has no stories/ directory", dir.display()));
+    }
+    let Some(dir) = dir.to_str() else {
+        return HttpResponse::BadRequest().body("path is not valid UTF-8");
+    };
+    match init_spam_dir(dir.to_string()) {
+        Ok(()) => HttpResponse::Ok().json(dir),
+        Err(e) => HttpResponse::Conflict().body(e),
+    }
 }
 
 #[post("/list")]
@@ -239,7 +298,7 @@ async fn key() -> impl Responder {
 
 #[post("/prompt")]
 async fn prompt() -> impl Responder {
-    std::fs::read_to_string(format!("{}/prompt.txt", std::env::var("SPAM_DIR").unwrap())).unwrap()
+    std::fs::read_to_string(format!("{}/prompt.txt", spam_dir())).unwrap()
 }
 
 fn is_safe_component(s: &str) -> bool {

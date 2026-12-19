@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { onMount } from "svelte";
 	import StoryEditor from "./StoryEditor.svelte";
 
 	let storiesPromise: Promise<any>;
@@ -8,7 +9,38 @@
 
 	let selected: string | undefined = undefined;
 
-	$: if (selected === undefined) {
+	// Whether the server has a SPAM_DIR (undefined while checking).
+	let spamDirSet: boolean | undefined = undefined;
+	let spamDirInput = "";
+	let spamDirError: string | undefined = undefined;
+
+	onMount(() => {
+		fetch("/api/spam_dir", {method: "POST"})
+			.then(r => r.json())
+			.then(dir => spamDirSet = dir !== null);
+	});
+
+	async function setSpamDir() {
+		if (spamDirInput.trim() === "") return;
+		const res = await fetch("/api/spam_dir/set", {
+			method: "POST",
+			headers: {
+				'Accept': 'application/json',
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify(spamDirInput)
+		});
+		if (res.ok) {
+			spamDirSet = true;
+		} else if (res.status === 409) {
+			// Already set (e.g. from another tab); just continue.
+			spamDirSet = true;
+		} else {
+			spamDirError = await res.text();
+		}
+	}
+
+	$: if (selected === undefined && spamDirSet) {
 		getStories();
 		newStoryTitle = "";
 		obsidianPath = "";
@@ -64,6 +96,26 @@
 				</h1>
 			</div>
 		</div>
+		{#if spamDirSet === undefined}
+			<h2>connecting...</h2>
+		{:else if !spamDirSet}
+			<div class="row h-75 justify-content-center">
+				<div class="col-9">
+					<h2>where is your spam?</h2>
+					<p class="text-muted">SPAM_DIR isn't set. Enter the directory containing <code>stories/</code>; it's used until the server restarts.</p>
+					<div class="input-group">
+						<div class="form-floating">
+							<input type="text" placeholder="path" class="form-control" id="spam-dir" bind:value={spamDirInput} autocomplete="off" on:input={() => spamDirError = undefined} on:keydown={(e) => { if (e.key === "Enter") setSpamDir(); }}>
+							<label for="spam-dir">SPAM_DIR path from ~ (e.g. spam)</label>
+						</div>
+						<button class="btn btn-outline-primary" type="button" on:click={setSpamDir}>continue</button>
+					</div>
+					{#if spamDirError !== undefined}
+						<div class="text-danger small pt-1">{spamDirError}</div>
+					{/if}
+				</div>
+			</div>
+		{:else}
 		{#await storiesPromise}
 			<h2>connecting...</h2>
 		{:then stories} 
@@ -107,13 +159,14 @@
 				</div>
 			</div>
 		{/await}
+		{/if}
 	{:else}
 		<StoryEditor bind:title={selected} />
 	{/if}
 </div>
 
 <style>
-	input#new-title, input#obsidian-path {
+	input#new-title, input#obsidian-path, input#spam-dir {
 		box-shadow: none !important;
 	}
 </style>
