@@ -464,7 +464,8 @@ async fn delete_asset(path: web::Path<(String, String)>) -> impl Responder {
 /// Reads the raw story json, without resolving a linked markdown file.
 fn try_load_story_file(name: &str) -> Result<Story, String> {
     let path = format!("{}/{name}.json", stories_dir());
-    let json = std::fs::read_to_string(&path).map_err(|_| format!("could not find file: {path}"))?;
+    let json =
+        std::fs::read_to_string(&path).map_err(|_| format!("could not find file: {path}"))?;
     serde_json::from_str::<Story>(&json).map_err(|e| format!("invalid story file {path}: {e}"))
 }
 

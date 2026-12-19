@@ -176,9 +176,15 @@ mod tests {
         assert_eq!(written, md);
 
         // Non-image embeds stop the scan.
-        assert_eq!(md_to_text("x\n![[a.png]]\n![[note]]").1, Vec::<String>::new());
+        assert_eq!(
+            md_to_text("x\n![[a.png]]\n![[note]]").1,
+            Vec::<String>::new()
+        );
         assert_eq!(md_to_text("x\n![[note]]\n![[a.png]]").1, vec!["a.png"]);
-        assert_eq!(md_to_text("![[a.png]]"), (String::new(), vec!["a.png".to_string()]));
+        assert_eq!(
+            md_to_text("![[a.png]]"),
+            (String::new(), vec!["a.png".to_string()])
+        );
         assert_eq!(text_to_md("plain", "new\n"), "new\n");
 
         assert_eq!(
@@ -195,10 +201,19 @@ mod tests {
     #[test]
     fn frontmatter() {
         assert_eq!(split_frontmatter("hello"), ("", "hello"));
-        assert_eq!(split_frontmatter("---\na: b\n---\nbody"), ("---\na: b\n---\n", "body"));
+        assert_eq!(
+            split_frontmatter("---\na: b\n---\nbody"),
+            ("---\na: b\n---\n", "body")
+        );
         assert_eq!(split_frontmatter("---\na: b\n---"), ("---\na: b\n---", ""));
-        assert_eq!(split_frontmatter("---\nunterminated"), ("", "---\nunterminated"));
-        assert_eq!(split_frontmatter("text\n---\nmore"), ("", "text\n---\nmore"));
+        assert_eq!(
+            split_frontmatter("---\nunterminated"),
+            ("", "---\nunterminated")
+        );
+        assert_eq!(
+            split_frontmatter("text\n---\nmore"),
+            ("", "text\n---\nmore")
+        );
         assert_eq!(
             split_frontmatter("---\r\na: b\r\n---\r\nbody"),
             ("---\r\na: b\r\n---\r\n", "body")
