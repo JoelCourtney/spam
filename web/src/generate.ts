@@ -1,6 +1,8 @@
 export interface Story {
     title: string,
     text: string,
+    path?: string,
+    assets_path?: string,
     entries: {
         [key: string]: string
     },

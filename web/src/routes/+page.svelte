@@ -11,6 +11,8 @@
 	$: if (selected === undefined) {
 		getStories();
 		newStoryTitle = "";
+		obsidianPath = "";
+		obsidianError = undefined;
 	}
 
 	let newStoryTitle = "";
@@ -25,6 +27,26 @@
 			body: JSON.stringify(newStoryTitle)
 		});
 		selected = newStoryTitle;
+	}
+
+	let obsidianPath = "";
+	let obsidianError: string | undefined = undefined;
+
+	async function openFromObsidian() {
+		if (obsidianPath.trim() === "") return;
+		const res = await fetch("/api/new_obsidian", {
+			method: "POST",
+			headers: {
+				'Accept': 'application/json',
+				'Content-Type': 'application/json'
+			},
+			body: JSON.stringify(obsidianPath)
+		});
+		if (res.ok) {
+			selected = await res.json();
+		} else {
+			obsidianError = await res.text();
+		}
 	}
 </script>
 
@@ -67,6 +89,21 @@
 							<button class="btn btn-outline-primary" type="button" id="button-addon2" on:click={newStory}>create</button>
 						</div>
 					</div>
+					<div class="row pt-4">
+						<h2>open from obsidian</h2>
+					</div>
+					<div class="row">
+						<div class="input-group">
+							<div class="form-floating">
+								<input type="text" placeholder="path" class="form-control" id="obsidian-path" bind:value={obsidianPath} autocomplete="off" on:input={() => obsidianError = undefined} on:keydown={(e) => { if (e.key === "Enter") openFromObsidian(); }}>
+								<label for="obsidian-path">path from ~ (e.g. vault/story.md)</label>
+							</div>
+							<button class="btn btn-outline-primary" type="button" on:click={openFromObsidian}>open</button>
+						</div>
+						{#if obsidianError !== undefined}
+							<div class="text-danger small pt-1">{obsidianError}</div>
+						{/if}
+					</div>
 				</div>
 			</div>
 		{/await}
@@ -76,7 +113,7 @@
 </div>
 
 <style>
-	input#new-title {
+	input#new-title, input#obsidian-path {
 		box-shadow: none !important;
 	}
 </style>

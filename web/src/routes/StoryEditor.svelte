@@ -168,11 +168,37 @@
     let dragover: boolean = false;
     let fileInput: HTMLInputElement;
     let uploadStatus: string | undefined = undefined;
+    let uploadErrors: string[] = [];
 
     let showImages: boolean = false;
 
+    // Obsidian-linked stories can only use images once an assets path is set.
+    $: linked = currentStory?.path !== undefined;
+    $: imagesEnabled = !linked || currentStory?.assets_path !== undefined;
+
+    let assetsPathInput = "";
+    let assetsPathError: string | undefined = undefined;
+
+    async function setAssetsPath() {
+        if (currentStory === undefined || originalStory === undefined) return;
+        if (assetsPathInput.trim() === "") return;
+        const res = await fetch("/api/assets_path", {
+            method: "POST",
+            headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
+            body: JSON.stringify({ title: currentStory.title, assets_path: assetsPathInput })
+        });
+        if (!res.ok) {
+            assetsPathError = await res.text();
+            return;
+        }
+        const path: string = await res.json();
+        currentStory.assets_path = path;
+        originalStory.assets_path = path;
+    }
+
     async function reconcileImages() {
-        if (currentStory === undefined) return;
+        // Linked stories get their image list from the markdown file (synced server-side).
+        if (currentStory === undefined || currentStory.path !== undefined) return;
         const res = await fetch("/api/assets/list", {
             method: "POST",
             headers: { 'Accept': 'application/json', 'Content-Type': 'application/json' },
@@ -203,7 +229,9 @@
             }
         );
         if (!res.ok) {
-            console.error("upload failed", file.name, res.status);
+            const message = await res.text();
+            console.error("upload failed", file.name, res.status, message);
+            uploadErrors.push(message || `${file.name}: upload failed`);
             return false;
         }
         return true;
@@ -218,14 +246,21 @@
             return;
         }
         uploadStatus = `uploading ${images.length}...`;
+        uploadErrors = [];
+        let uploaded = 0;
         for (const file of images) {
             const ok = await uploadFile(file);
-            if (ok && !currentStory.images.includes(file.name)) {
-                currentStory.images = [...currentStory.images, file.name];
+            if (ok) {
+                uploaded++;
+                if (!currentStory.images.includes(file.name)) {
+                    currentStory.images = [...currentStory.images, file.name];
+                }
             }
         }
-        uploadStatus = `uploaded ${images.length}`;
-        setTimeout(() => uploadStatus = undefined, 2000);
+        uploadStatus = uploadErrors.length === 0
+            ? `uploaded ${uploaded}`
+            : `uploaded ${uploaded}; ${uploadErrors.join("; ")}`;
+        setTimeout(() => uploadStatus = undefined, uploadErrors.length === 0 ? 2000 : 6000);
     }
 
     async function deleteImage(name: string) {
@@ -358,6 +393,9 @@
                         }
                     } on:focusout={() => {deleteTriggered=false;}}>{ !deleteTriggered ? "delete" : "confirm delete" }</button>
                 </div>
+                {#if currentStory.path !== undefined}
+                    <div class="text-muted small">linked to ~/{currentStory.path}</div>
+                {/if}
             {/if}
         </div>
         <div class="col-2 text-center">
@@ -376,7 +414,7 @@
                         <div use:editor class="h-100"/>
                         <!-- <textarea id="main" placeholder="spam" class="form-control h-100" rows="6" bind:value={currentStory.text}></textarea> -->
                     </div>
-                    {#if showImages}
+                    {#if showImages && imagesEnabled}
                         <div class="h-100 col-3 images-col">
                             {#if currentStory.images.length === 0}
                                 <div class="text-center text-muted py-3">no images</div>
@@ -410,6 +448,22 @@
                 <div class="row extras justify-content-center">
                     <div class="col-8">
                         <h2>images</h2>
+                        {#if !imagesEnabled}
+                            <p class="text-muted">set the folder that holds this note's images to enable images</p>
+                            <div class="input-group">
+                                <div class="form-floating">
+                                    <input type="text" placeholder="assets path" class="form-control" id="assets-path" bind:value={assetsPathInput} autocomplete="off" on:input={() => assetsPathError = undefined} on:keydown={(e) => { if (e.key === "Enter") setAssetsPath(); }} />
+                                    <label for="assets-path">assets path from ~ (e.g. vault/attachments)</label>
+                                </div>
+                                <button class="btn btn-outline-primary" type="button" on:click={setAssetsPath}>set</button>
+                            </div>
+                            {#if assetsPathError !== undefined}
+                                <div class="text-danger small pt-1">{assetsPathError}</div>
+                            {/if}
+                        {:else}
+                        {#if linked}
+                            <p class="text-muted small">images in ~/{currentStory.assets_path}</p>
+                        {/if}
                         {#if currentStory.images.length > 0}
                             <ul class="list-group list-group-flush">
                                 {#each currentStory.images as img, i (img)}
@@ -455,6 +509,7 @@
                             bind:this={fileInput}
                             on:change={handleFileInput}
                         />
+                        {/if}
                     </div>
                 </div>
                 <div class="row extras justify-content-center">
@@ -547,7 +602,7 @@
                     </div>
                     <div class="col-1 text-center">
                         <div class="btn-group" role="group">
-                            <button class="btn btn-outline-primary" style="height:58px;" on:click={toggleImages}>
+                            <button class="btn btn-outline-primary" style="height:58px;" on:click={toggleImages} disabled={!imagesEnabled} title={imagesEnabled ? undefined : "set an assets path under \"more\" to use images"}>
                                 {showImages ? "hide" : "images"}
                             </button>
                         </div>
